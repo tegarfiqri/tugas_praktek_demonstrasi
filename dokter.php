@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Dokter bisa melihat; kelola (tambah/edit/hapus) hanya admin.
+require_role('dokter');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_role(); // hanya admin
     $action = $_POST['action'] ?? '';
 
     if ($action === 'add' || $action === 'update') {
@@ -42,9 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Mode edit?
+// Mode edit? (hanya admin)
 $editing = null;
 if (isset($_GET['edit'])) {
+    require_role(); // hanya admin
     $st = db()->prepare('SELECT * FROM dokter WHERE id = ?');
     $st->execute([(int) $_GET['edit']]);
     $editing = $st->fetch() ?: null;
@@ -68,6 +71,7 @@ require __DIR__ . '/partials/header.php';
 ?>
 <h1>Data Dokter</h1>
 
+<?php if (is_admin()): ?>
 <h2><?= $editing ? 'Edit dokter #' . (int) $editing['id'] : 'Tambah dokter' ?></h2>
 <form method="post" action="dokter.php" class="stacked-form">
   <input type="hidden" name="action" value="<?= $editing ? 'update' : 'add' ?>">
@@ -87,6 +91,7 @@ require __DIR__ . '/partials/header.php';
   <button type="submit"><?= $editing ? 'Simpan Perubahan' : 'Tambah' ?></button>
   <?php if ($editing): ?><a href="dokter.php">Batal</a><?php endif; ?>
 </form>
+<?php endif; ?>
 
 <h2>Daftar dokter</h2>
 <form method="get" action="dokter.php" class="search-form">
@@ -96,13 +101,14 @@ require __DIR__ . '/partials/header.php';
 </form>
 
 <table>
-  <tr><th>ID</th><th>Nama</th><th>Spesialis</th><th>Telepon</th><th>Aksi</th></tr>
+  <tr><th>ID</th><th>Nama</th><th>Spesialis</th><th>Telepon</th><?php if (is_admin()): ?><th>Aksi</th><?php endif; ?></tr>
   <?php foreach ($rows as $d): ?>
   <tr>
     <td><?= (int) $d['id'] ?></td>
     <td><?= h($d['nama']) ?></td>
     <td><?= h($d['spesialis']) ?></td>
     <td><?= h($d['telepon']) ?></td>
+    <?php if (is_admin()): ?>
     <td>
       <a href="dokter.php?edit=<?= (int) $d['id'] ?>">Edit</a>
       <form method="post" action="dokter.php" class="inline-form"
@@ -112,6 +118,7 @@ require __DIR__ . '/partials/header.php';
         <button type="submit" class="btn-danger">Hapus</button>
       </form>
     </td>
+    <?php endif; ?>
   </tr>
   <?php endforeach; ?>
   <?php if (!$rows): ?>

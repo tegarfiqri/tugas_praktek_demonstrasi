@@ -1,11 +1,18 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Semua role bisa melihat; tambah untuk dokter+kasir (dan admin);
+// edit/hapus hanya admin — dijaga per aksi di bawah.
+require_role('dokter', 'apoteker', 'kasir');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
     if ($action === 'add' || $action === 'update') {
+        if ($action === 'add') {
+            require_role('dokter', 'kasir');
+        } else {
+            require_role(); // hanya admin
+        }
         $id      = (int) ($_POST['id'] ?? 0);
         $nama    = trim($_POST['nama'] ?? '');
         $jk      = $_POST['jenis_kelamin'] ?? '';
@@ -32,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('success', 'Data pasien diperbarui.');
         }
     } elseif ($action === 'delete') {
+        require_role(); // hanya admin
         $id = (int) ($_POST['id'] ?? 0);
         $st = db()->prepare('SELECT COUNT(*) FROM rekam_medis WHERE pasien_id = ?');
         $st->execute([$id]);
@@ -47,9 +55,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Mode edit?
+// Mode edit? (hanya admin)
 $editing = null;
 if (isset($_GET['edit'])) {
+    require_role(); // hanya admin
     $st = db()->prepare('SELECT * FROM pasien WHERE id = ?');
     $st->execute([(int) $_GET['edit']]);
     $editing = $st->fetch() ?: null;
@@ -75,6 +84,7 @@ require __DIR__ . '/partials/header.php';
 ?>
 <h1>Data Pasien</h1>
 
+<?php if (is_admin() || is_dokter() || is_kasir()): ?>
 <h2><?= $editing ? 'Edit pasien #' . (int) $editing['id'] : 'Tambah pasien' ?></h2>
 <form method="post" action="pasien.php" class="stacked-form">
   <input type="hidden" name="action" value="<?= $editing ? 'update' : 'add' ?>">
@@ -102,6 +112,7 @@ require __DIR__ . '/partials/header.php';
   <button type="submit"><?= $editing ? 'Simpan Perubahan' : 'Tambah' ?></button>
   <?php if ($editing): ?><a href="pasien.php">Batal</a><?php endif; ?>
 </form>
+<?php endif; ?>
 
 <h2>Daftar pasien</h2>
 <form method="get" action="pasien.php" class="search-form">
@@ -113,7 +124,7 @@ require __DIR__ . '/partials/header.php';
 <table>
   <tr>
     <th>ID</th><th>Nama</th><th>Jenis Kelamin</th><th>Tanggal Lahir</th>
-    <th>Alamat</th><th>Telepon</th><th>Aksi</th>
+    <th>Alamat</th><th>Telepon</th><?php if (is_admin()): ?><th>Aksi</th><?php endif; ?>
   </tr>
   <?php foreach ($rows as $p): ?>
   <tr>
@@ -123,6 +134,7 @@ require __DIR__ . '/partials/header.php';
     <td><?= h($p['tanggal_lahir']) ?></td>
     <td><?= h($p['alamat']) ?></td>
     <td><?= h($p['telepon']) ?></td>
+    <?php if (is_admin()): ?>
     <td>
       <a href="pasien.php?edit=<?= (int) $p['id'] ?>">Edit</a>
       <form method="post" action="pasien.php" class="inline-form"
@@ -132,6 +144,7 @@ require __DIR__ . '/partials/header.php';
         <button type="submit" class="btn-danger">Hapus</button>
       </form>
     </td>
+    <?php endif; ?>
   </tr>
   <?php endforeach; ?>
   <?php if (!$rows): ?>

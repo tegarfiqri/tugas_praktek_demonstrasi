@@ -242,6 +242,19 @@ button:hover {
   color: #6d5a12;
 }
 
+/* Label status baris resep */
+.status-diresepkan {
+  background: #fdf3d8;
+  border-color: #d4b95e;
+  color: #6d5a12;
+}
+
+.status-diserahkan {
+  background: #e4f5ef;
+  border-color: #6fbfa4;
+  color: #145c43;
+}
+
 /* Stok menipis */
 .low-stock {
   color: #b03a2e;

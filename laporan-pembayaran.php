@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Laporan pembayaran: kasir (dan admin).
+require_role('kasir');
 
 $dari   = trim($_GET['dari'] ?? '');
 $sampai = trim($_GET['sampai'] ?? '');

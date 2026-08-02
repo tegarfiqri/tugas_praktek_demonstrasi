@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Semua role bisa melihat halaman resep (read-only untuk apoteker/kasir).
+$u = require_role('dokter', 'apoteker', 'kasir');
 
 $rmId = (int) ($_GET['rekam_medis_id'] ?? $_POST['rekam_medis_id'] ?? 0);
 
@@ -20,10 +21,20 @@ if (!$rm) {
     exit;
 }
 
+// Kelola resep: admin, atau dokter pada rekam medis miliknya.
+$canManage = is_admin()
+    || (is_dokter() && $u['dokter_id'] !== null && $u['dokter_id'] === (int) $rm['dokter_id']);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_role('dokter'); // apoteker/kasir tidak boleh mengelola resep
+    if (!$canManage) {
+        forbid('Anda hanya dapat mengelola resep pada rekam medis Anda sendiri.');
+    }
     $action = $_POST['action'] ?? '';
 
     if ($action === 'add') {
+        // Meresepkan obat: TIDAK menyentuh stok. Validasi & pengurangan stok
+        // terjadi saat apoteker menyerahkan obat (halaman Penyerahan Obat).
         $obatId      = (int) ($_POST['obat_id'] ?? 0);
         $jumlah      = (int) ($_POST['jumlah'] ?? 0);
         $aturanPakai = trim($_POST['aturan_pakai'] ?? '');
@@ -34,28 +45,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$obat || $jumlah <= 0 || $aturanPakai === '') {
             flash('error', 'Pilih obat, isi jumlah (minimal 1) dan aturan pakai.');
-        } elseif ((int) $obat['stok'] < $jumlah) {
-            flash('error', 'Stok ' . $obat['nama_obat'] . ' tidak cukup (tersisa '
-                . (int) $obat['stok'] . ' ' . $obat['satuan'] . ').');
         } else {
             $st = db()->prepare(
-                'INSERT INTO resep (rekam_medis_id, obat_id, jumlah, aturan_pakai, created_at)
-                 VALUES (?, ?, ?, ?, ?)'
+                "INSERT INTO resep (rekam_medis_id, obat_id, jumlah, aturan_pakai, status, created_at)
+                 VALUES (?, ?, ?, ?, 'diresepkan', ?)"
             );
             $st->execute([$rmId, $obatId, $jumlah, $aturanPakai, now()]);
 
-            $st = db()->prepare('UPDATE obat SET stok = stok - ? WHERE id = ?');
-            $st->execute([$jumlah, $obatId]);
-
             recompute_pembayaran($rmId);
-            flash('success', 'Resep ditambahkan; stok obat dikurangi dan total pembayaran diperbarui.');
+
+            $pesan = 'Resep ditambahkan (status: Diresepkan); total pembayaran diperbarui. '
+                . 'Stok akan dikurangi saat obat diserahkan apoteker.';
+            if ((int) $obat['stok'] < $jumlah) {
+                $pesan .= ' Perhatian: jumlah melebihi stok saat ini ('
+                    . (int) $obat['stok'] . ' ' . $obat['satuan'] . ').';
+            }
+            flash('success', $pesan);
         }
     } elseif ($action === 'delete') {
         $id = (int) ($_POST['id'] ?? 0);
         $st = db()->prepare('SELECT * FROM resep WHERE id = ? AND rekam_medis_id = ?');
         $st->execute([$id, $rmId]);
         $baris = $st->fetch();
-        if ($baris) {
+        if (!$baris) {
+            flash('error', 'Baris resep tidak ditemukan.');
+        } elseif ($baris['status'] === 'diserahkan') {
+            // Sudah diserahkan: hanya admin; stok dikembalikan.
+            if (!is_admin()) {
+                forbid('Baris resep yang sudah diserahkan hanya dapat dihapus admin.');
+            }
             $st = db()->prepare('DELETE FROM resep WHERE id = ?');
             $st->execute([$id]);
 
@@ -63,9 +81,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $st->execute([(int) $baris['jumlah'], (int) $baris['obat_id']]);
 
             recompute_pembayaran($rmId);
-            flash('success', 'Baris resep dihapus; stok obat dikembalikan dan total pembayaran diperbarui.');
+            flash('success', 'Baris resep (sudah diserahkan) dihapus; stok obat dikembalikan dan total pembayaran diperbarui.');
         } else {
-            flash('error', 'Baris resep tidak ditemukan.');
+            // Belum diserahkan: stok tidak berubah.
+            $st = db()->prepare('DELETE FROM resep WHERE id = ?');
+            $st->execute([$id]);
+
+            recompute_pembayaran($rmId);
+            flash('success', 'Baris resep dihapus (belum diserahkan, stok tidak berubah); total pembayaran diperbarui.');
         }
     }
     header('Location: resep.php?rekam_medis_id=' . $rmId);
@@ -105,7 +128,10 @@ require __DIR__ . '/partials/header.php';
   <tr><th>Biaya Periksa</th><td><?= h(rupiah($rm['biaya_periksa'])) ?></td></tr>
 </table>
 
+<?php if ($canManage): ?>
 <h2>Tambah baris resep</h2>
+<p>Stok obat baru akan dikurangi saat apoteker menyerahkan obat
+   (status berubah dari Diresepkan menjadi Diserahkan).</p>
 <form method="post" action="resep.php" class="stacked-form">
   <input type="hidden" name="action" value="add">
   <input type="hidden" name="rekam_medis_id" value="<?= (int) $rmId ?>">
@@ -129,12 +155,13 @@ require __DIR__ . '/partials/header.php';
   </label>
   <button type="submit">Tambah Resep</button>
 </form>
+<?php endif; ?>
 
 <h2>Daftar resep</h2>
 <table>
   <tr>
     <th>Obat</th><th>Harga</th><th>Jumlah</th><th>Aturan Pakai</th>
-    <th>Subtotal</th><th>Aksi</th>
+    <th>Status</th><th>Subtotal</th><th>Aksi</th>
   </tr>
   <?php foreach ($barisResep as $r): ?>
   <tr>
@@ -142,27 +169,34 @@ require __DIR__ . '/partials/header.php';
     <td><?= h(rupiah($r['harga'])) ?></td>
     <td><?= (int) $r['jumlah'] ?> <?= h($r['satuan']) ?></td>
     <td><?= h($r['aturan_pakai']) ?></td>
+    <td>
+      <span class="status status-<?= h($r['status']) ?>"><?= h(status_resep_label($r['status'])) ?></span>
+    </td>
     <td><?= h(rupiah((int) $r['jumlah'] * (int) $r['harga'])) ?></td>
     <td>
+      <?php if ($r['status'] === 'diresepkan' ? $canManage : is_admin()): ?>
       <form method="post" action="resep.php" class="inline-form"
-            onsubmit="return confirm('Hapus baris resep ini? Stok obat akan dikembalikan.');">
+            onsubmit="return confirm('<?= $r['status'] === 'diserahkan'
+                ? 'Hapus baris resep ini? Stok obat akan dikembalikan.'
+                : 'Hapus baris resep ini? (belum diserahkan, stok tidak berubah)' ?>');">
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="rekam_medis_id" value="<?= (int) $rmId ?>">
         <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
         <button type="submit" class="btn-danger">Hapus</button>
       </form>
+      <?php endif; ?>
     </td>
   </tr>
   <?php endforeach; ?>
   <?php if (!$barisResep): ?>
-  <tr><td colspan="6">Belum ada resep.</td></tr>
+  <tr><td colspan="7">Belum ada resep.</td></tr>
   <?php endif; ?>
   <tr class="total-row">
-    <th colspan="4">Total obat</th>
+    <th colspan="5">Total obat</th>
     <th colspan="2"><?= h(rupiah($totalObat)) ?></th>
   </tr>
   <tr class="total-row">
-    <th colspan="4">Total tagihan (periksa + obat)</th>
+    <th colspan="5">Total tagihan (periksa + obat)</th>
     <th colspan="2">
       <?= h(rupiah($pembayaran['total'] ?? 0)) ?>
       <?php if ($pembayaran): ?>
@@ -174,6 +208,12 @@ require __DIR__ . '/partials/header.php';
   </tr>
 </table>
 
-<p><a href="rekam-medis.php">&larr; Kembali ke rekam medis</a> |
-   <a href="pembayaran.php">Lihat pembayaran</a></p>
+<p><a href="rekam-medis.php">&larr; Kembali ke rekam medis</a>
+<?php if (is_admin() || is_kasir()): ?>
+ | <a href="pembayaran.php">Lihat pembayaran</a>
+<?php endif; ?>
+<?php if (is_admin() || is_apoteker()): ?>
+ | <a href="penyerahan.php">Penyerahan obat</a>
+<?php endif; ?>
+</p>
 <?php require __DIR__ . '/partials/footer.php'; ?>

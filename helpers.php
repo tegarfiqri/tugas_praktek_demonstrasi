@@ -11,7 +11,7 @@ function h($s): string
     return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 }
 
-/** User yang sedang login (id, name, email) atau null. */
+/** User yang sedang login (id, name, email, role, dokter_id) atau null. */
 function current_user(): ?array
 {
     return $_SESSION['user'] ?? null;
@@ -25,6 +25,52 @@ function require_login(string $loginUrl = 'login.php'): array
         flash('error', 'Silakan login terlebih dahulu.');
         header('Location: ' . $loginUrl);
         exit;
+    }
+    return $u;
+}
+
+function is_admin(): bool
+{
+    return (current_user()['role'] ?? '') === 'admin';
+}
+
+function is_dokter(): bool
+{
+    return (current_user()['role'] ?? '') === 'dokter';
+}
+
+function is_apoteker(): bool
+{
+    return (current_user()['role'] ?? '') === 'apoteker';
+}
+
+function is_kasir(): bool
+{
+    return (current_user()['role'] ?? '') === 'kasir';
+}
+
+/** Hentikan request dengan halaman 403 sederhana. */
+function forbid(string $msg = 'Anda tidak memiliki akses ke halaman ini.'): void
+{
+    http_response_code(403);
+    echo '<!doctype html><html lang="id"><head><meta charset="utf-8">'
+        . '<title>403 - SIRS</title><link rel="stylesheet" href="css/style.css">'
+        . '</head><body><main class="container" style="margin-top:24px">'
+        . '<h1>403 &mdash; Akses Ditolak</h1><p>' . h($msg) . '</p>'
+        . '<p><a href="index.php">&larr; Kembali ke dashboard</a></p>'
+        . '</main></body></html>';
+    exit;
+}
+
+/**
+ * Hanya izinkan role tertentu, mis. require_role('dokter', 'kasir').
+ * Admin adalah superuser: selalu lolos semua pemeriksaan.
+ */
+function require_role(string ...$roles): array
+{
+    $u = require_login();
+    if ($u['role'] !== 'admin' && !in_array($u['role'], $roles, true)) {
+        forbid();
     }
     return $u;
 }
@@ -65,6 +111,23 @@ function jk_label(string $jk): string
 function status_bayar_label(string $status): string
 {
     return $status === 'lunas' ? 'Lunas' : 'Belum Lunas';
+}
+
+/** Label role pengguna. */
+function role_label(string $role): string
+{
+    return [
+        'admin'    => 'Administrator',
+        'dokter'   => 'Dokter',
+        'apoteker' => 'Apoteker',
+        'kasir'    => 'Kasir',
+    ][$role] ?? $role;
+}
+
+/** Label status baris resep. */
+function status_resep_label(string $status): string
+{
+    return $status === 'diserahkan' ? 'Diserahkan' : 'Diresepkan';
 }
 
 /**

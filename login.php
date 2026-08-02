@@ -19,9 +19,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($user && password_verify($password, $user['password'])) {
         session_regenerate_id(true);
         $_SESSION['user'] = [
-            'id'    => (int) $user['id'],
-            'name'  => $user['name'],
-            'email' => $user['email'],
+            'id'        => (int) $user['id'],
+            'name'      => $user['name'],
+            'email'     => $user['email'],
+            'role'      => $user['role'],
+            'dokter_id' => $user['dokter_id'] !== null ? (int) $user['dokter_id'] : null,
         ];
         flash('success', 'Selamat datang, ' . $user['name'] . '!');
         header('Location: index.php');

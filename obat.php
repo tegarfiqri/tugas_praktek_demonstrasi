@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Apoteker (dan admin) kelola penuh; dokter hanya melihat; kasir tidak ada akses.
+require_role('apoteker', 'dokter');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_role('apoteker');
     $action = $_POST['action'] ?? '';
 
     if ($action === 'add' || $action === 'update') {
@@ -43,9 +45,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Mode edit?
+// Mode edit? (apoteker/admin)
 $editing = null;
 if (isset($_GET['edit'])) {
+    require_role('apoteker');
     $st = db()->prepare('SELECT * FROM obat WHERE id = ?');
     $st->execute([(int) $_GET['edit']]);
     $editing = $st->fetch() ?: null;
@@ -66,6 +69,7 @@ require __DIR__ . '/partials/header.php';
 ?>
 <h1>Data Obat</h1>
 
+<?php if (is_admin() || is_apoteker()): ?>
 <h2><?= $editing ? 'Edit obat #' . (int) $editing['id'] : 'Tambah obat' ?></h2>
 <form method="post" action="obat.php" class="stacked-form">
   <input type="hidden" name="action" value="<?= $editing ? 'update' : 'add' ?>">
@@ -88,6 +92,7 @@ require __DIR__ . '/partials/header.php';
   <button type="submit"><?= $editing ? 'Simpan Perubahan' : 'Tambah' ?></button>
   <?php if ($editing): ?><a href="obat.php">Batal</a><?php endif; ?>
 </form>
+<?php endif; ?>
 
 <h2>Daftar obat</h2>
 <form method="get" action="obat.php" class="search-form">
@@ -97,7 +102,7 @@ require __DIR__ . '/partials/header.php';
 </form>
 
 <table>
-  <tr><th>ID</th><th>Nama Obat</th><th>Harga</th><th>Stok</th><th>Satuan</th><th>Aksi</th></tr>
+  <tr><th>ID</th><th>Nama Obat</th><th>Harga</th><th>Stok</th><th>Satuan</th><?php if (is_admin() || is_apoteker()): ?><th>Aksi</th><?php endif; ?></tr>
   <?php foreach ($rows as $o): ?>
   <tr>
     <td><?= (int) $o['id'] ?></td>
@@ -105,6 +110,7 @@ require __DIR__ . '/partials/header.php';
     <td><?= h(rupiah($o['harga'])) ?></td>
     <td class="<?= (int) $o['stok'] < 10 ? 'low-stock' : '' ?>"><?= (int) $o['stok'] ?></td>
     <td><?= h($o['satuan']) ?></td>
+    <?php if (is_admin() || is_apoteker()): ?>
     <td>
       <a href="obat.php?edit=<?= (int) $o['id'] ?>">Edit</a>
       <form method="post" action="obat.php" class="inline-form"
@@ -114,6 +120,7 @@ require __DIR__ . '/partials/header.php';
         <button type="submit" class="btn-danger">Hapus</button>
       </form>
     </td>
+    <?php endif; ?>
   </tr>
   <?php endforeach; ?>
   <?php if (!$rows): ?>

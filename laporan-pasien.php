@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Laporan pasien: dokter (dan admin).
+require_role('dokter');
 
 $rows = db()->query('SELECT * FROM pasien ORDER BY nama')->fetchAll();
 

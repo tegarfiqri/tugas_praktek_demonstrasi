@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Laporan stok obat: apoteker (dan admin).
+require_role('apoteker');
 
 $rows = db()->query('SELECT * FROM obat ORDER BY nama_obat')->fetchAll();
 

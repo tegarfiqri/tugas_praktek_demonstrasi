@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/helpers.php';
-require_login();
+// Pembayaran: kasir (dan admin).
+require_role('kasir');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
